@@ -22,8 +22,15 @@ Aplikasi Point of Sale (POS) desktop untuk toko sembako. Single-terminal, local-
 ## Build & Release
 
 - Development: `bun run tauri dev`. Production build: `bun run tauri build`.
-- Releases are built **locally on the Ubuntu PC and published to GitHub Releases — there
-  is no CI/CD** (private repo → CI minutes are costly; local build is free). Use the script:
+- **CI** (`.github/workflows/ci.yml`) runs on every push to `master` and every PR: ESLint,
+  `tsc -b` + Vite build, Vitest, the `packages/shared` checks, and `cargo fmt --check`,
+  `clippy -D warnings` and `cargo test` in `src-tauri`.
+- **Installer builds** (`.github/workflows/build.yml`) run on the same triggers: Windows NSIS
+  (native `windows-latest`) and Linux AppImage + deb + rpm (`ubuntu-22.04`), uploaded as run
+  artifacts for 30 days. They skip the updater signature (the key is not on GitHub), so they
+  install by hand but are never offered by the in-app updater. Neither workflow publishes releases.
+- Releases are built **locally on the Ubuntu PC and published to GitHub Releases** (the
+  signing key stays off GitHub). Use the script:
 
   ```bash
   bun scripts/release.ts X.Y.Z               # bump 3 version files, build, tag, push, gh release
