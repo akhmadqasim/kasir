@@ -1,0 +1,78 @@
+name: Build installers
+
+# Builds installable bundles for every platform the app supports and attaches
+# them to the run as artifacts. This does not publish a GitHub Release: releases
+# and the updater's `latest.json` still come from `scripts/release.ts`, which
+# holds the signing key. The bundles here skip the updater signature, so they
+# install fine by hand but the in-app updater never offers them.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: 1.4.4
+  # The signing key is not on GitHub, so skip the updater `.sig` files.
+  NO_UPDATER: '{"bundle":{"createUpdaterArtifacts":false}}'
+
+jobs:
+  bundle:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows (NSIS)
+            os: windows-latest
+            bundles: nsis
+            artifact: kasir-windows-x64
+            paths: src-tauri/target/release/bundle/nsis/*-setup.exe
+          # 22.04 keeps glibc at 2.35, so the AppImage and deb also run on
+          # older distros than the Ubuntu the local release script uses.
+          - name: Linux (AppImage, deb, rpm)
+            os: ubuntu-22.04
+            bundles: appimage,deb,rpm
+            artifact: kasir-linux-x64
+            paths: |
+              src-tauri/target/release/bundle/appimage/*.AppImage
+              src-tauri/target/release/bundle/deb/*.deb
+              src-tauri/target/release/bundle/rpm/*.rpm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Tauri system packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
+            libssl-dev libdbus-1-dev pkg-config build-essential \
+            patchelf xdg-utils file
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: bundle
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - name: Build bundles
+        shell: bash
+        run: bunx tauri build --bundles "${{ matrix.bundles }}" --config "$NO_UPDATER"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}-${{ github.sha }}
+          path: ${{ matrix.paths }}
+          if-no-files-found: error
+          retention-days: 30
