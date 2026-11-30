@@ -41,8 +41,9 @@ bun run tauri build
 
 ## Release (local build & publish)
 
-Releases are built **locally** and published to GitHub Releases — there is **no CI/CD**
-(the repo is private, so CI minutes are costly; local build is free). This
+Releases are built **locally** and published to GitHub Releases. GitHub Actions
+(`.github/workflows/ci.yml`) runs lint, build and tests, and `.github/workflows/build.yml` builds
+unsigned-for-updater Windows and Linux installers as run artifacts, on pushes and PRs. This
 additionally requires the [GitHub CLI](https://cli.github.com/) (`gh`) authenticated
 with `repo` scope.
 
