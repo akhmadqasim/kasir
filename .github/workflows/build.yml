@@ -69,7 +69,14 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Build bundles
         shell: bash
-        run: bunx tauri build --bundles "${{ matrix.bundles }}" --config "$NO_UPDATER"
+        # The bundler downloads NSIS and AppImage tools, and a flaky download fails
+        # its hash check. Cargo keeps the compiled crates, so a retry only re-bundles.
+        run: |
+          for attempt in 1 2 3; do
+            bunx tauri build --bundles "${{ matrix.bundles }}" --config "$NO_UPDATER" && exit 0
+            echo "::warning::tauri build failed (attempt $attempt of 3)"
+          done
+          exit 1
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}-${{ github.sha }}

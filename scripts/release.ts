@@ -1,5 +1,6 @@
 /**
- * Build and publish a kasir release from this Linux PC; there is no CI/CD.
+ * Build and publish a kasir release from this Linux PC, or with --ci hand the
+ * build and publish to `.github/workflows/release.yml`.
  *
  * 1. Bumps the version in package.json, src-tauri/tauri.conf.json and src-tauri/Cargo.toml.
  * 2. Builds the Windows NSIS installer (cross-compiled with cargo-xwin: the store
@@ -29,6 +30,9 @@
  *                 Empty = GitHub generates them from the commits.
  *   --no-publish  Bump + build only: no commit, tag, push or GitHub Release.
  *                 Works on a dirty working tree.
+ *   --ci          Bump, commit, tag and push only. The tag push starts the Release
+ *                 workflow, which builds, signs (TAURI_SIGNING_PRIVATE_KEY repo
+ *                 secret) and publishes on GitHub. --notes goes in the tag message.
  */
 import { spawnSync } from "node:child_process"
 import {
@@ -47,7 +51,8 @@ import { parseArgs, styleText } from "node:util"
 const ROOT = join(import.meta.dirname, "..")
 const TARGET_DIR = join(ROOT, "src-tauri/target")
 const MANIFEST_PATH = join(TARGET_DIR, "release/bundle/latest.json")
-const USAGE = 'Usage: bun scripts/release.ts <X.Y.Z> [--jobs 2] [--notes "..."] [--no-publish]'
+const USAGE =
+  'Usage: bun scripts/release.ts <X.Y.Z> [--jobs 2] [--notes "..."] [--no-publish | --ci]'
 
 const JSON_VERSION = /("version"\s*:\s*")[^"]*(")/
 const VERSION_FILES = [
@@ -62,6 +67,7 @@ interface Options {
   jobs: number
   notes: string
   publish: boolean
+  ci: boolean
 }
 
 /** A bundle one build must produce, and the latest.json platforms it serves. */
@@ -218,6 +224,7 @@ function parseArgv() {
         jobs: { type: "string", default: "2" },
         notes: { type: "string", default: "" },
         "no-publish": { type: "boolean", default: false },
+        ci: { type: "boolean", default: false },
       },
     })
   } catch (error) {
@@ -233,7 +240,14 @@ function parseOptions(): Options {
   const jobs = Number(values.jobs)
   if (!Number.isInteger(jobs) || jobs < 0)
     fail(`--jobs must be a whole number (0 = let cargo decide), got '${values.jobs}'.`)
-  return { version, jobs, notes: values.notes.trim(), publish: !values["no-publish"] }
+  if (values.ci && values["no-publish"]) fail(`--ci and --no-publish exclude each other.\n${USAGE}`)
+  return {
+    version,
+    jobs,
+    notes: values.notes.trim(),
+    publish: !values["no-publish"],
+    ci: values.ci,
+  }
 }
 
 function checkTools(options: Options): void {
@@ -386,12 +400,12 @@ function listArtifacts(paths: string[]): void {
     console.log(`    ${path}  (${(statSync(path).size / 1024 / 1024).toFixed(1)} MB)`)
 }
 
-function commitTagPush(tag: string): void {
+function commitTagPush(tag: string, message = `Release ${tag}`): void {
   step(`Committing bump, tagging ${tag}, pushing`)
   const files = [...VERSION_FILES.map(({ path }) => path), "src-tauri/Cargo.lock"]
   runOrFail("git", ["add", ...files], "git add failed.")
   runOrFail("git", ["commit", "-m", `chore(release): ${tag}`], "git commit failed.")
-  runOrFail("git", ["tag", "-a", tag, "-m", `Release ${tag}`], "git tag failed.")
+  runOrFail("git", ["tag", "-a", tag, "-m", message], "git tag failed.")
   // Atomic: either both land or neither, so a failed push never leaves the tag
   // on origin to block a rerun.
   runOrFail("git", ["push", "--atomic", "origin", "HEAD", `refs/tags/${tag}`], "git push failed.")
@@ -417,6 +431,24 @@ step(`Repo: ${ROOT}  |  Release: ${tag}`)
 // Bundles take their file modes from the umask: 022 gives 0755 binaries and
 // 0644 files instead of the group-writable 0775/0664 a desktop session's 002 gives.
 process.umask(0o022)
+
+if (options.ci) {
+  // The workflow checks out the tag, so it builds exactly what was committed.
+  if (!onPath("git")) fail("'git' not found on PATH.")
+  updaterRepo()
+  checkPublishable(tag)
+  bumpVersions(options.version)
+  // Cargo.lock carries the crate version too; refresh it without building.
+  runOrFail(
+    "cargo",
+    ["update", "--workspace", "--offline", "--manifest-path", "src-tauri/Cargo.toml"],
+    "cargo update failed.",
+  )
+  commitTagPush(tag, options.notes || `Release ${tag}`)
+  step(`Pushed ${tag}. GitHub builds and publishes it: Actions → Release.`)
+  process.exit(0)
+}
+
 checkTools(options)
 checkSigningKey()
 const downloadBase = `https://github.com/${updaterRepo()}/releases/download/${tag}`
