@@ -69,7 +69,14 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
-        run: bunx tauri build --bundles "${{ matrix.bundles }}"
+        # The bundler downloads NSIS and AppImage tools, and a flaky download fails
+        # its hash check. Cargo keeps the compiled crates, so a retry only re-bundles.
+        run: |
+          for attempt in 1 2 3; do
+            bunx tauri build --bundles "${{ matrix.bundles }}" && exit 0
+            echo "::warning::tauri build failed (attempt $attempt of 3)"
+          done
+          exit 1
       - uses: actions/upload-artifact@v7
         with:
           name: bundles-${{ runner.os }}
