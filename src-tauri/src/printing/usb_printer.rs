@@ -479,10 +479,12 @@ mod tests {
         let consumer = std::thread::spawn(move || {
             let mut received = vec![0; expected.len()];
             reader.read_exact(&mut received).unwrap();
-            received == expected
+            // Hand the reader back: dropping it here would hang up the pair
+            // before `write_all`'s final poll and fail it with BrokenPipe.
+            (received == expected, reader)
         });
         write_all(&writer, &data, Duration::from_secs(10)).unwrap();
-        assert!(consumer.join().unwrap());
+        assert!(consumer.join().unwrap().0);
     }
 
     #[test]
