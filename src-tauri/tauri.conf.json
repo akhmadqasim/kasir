@@ -52,7 +52,7 @@
       }
     },
     "category": "Business",
-    "longDescription": "Aplikasi kasir (POS) untuk toko sembako: penjualan dengan barcode, PPOB, refund dan tukar barang, stok, laporan, dan struk thermal lewat USB atau Bluetooth."
+    "longDescription": "Point of sale (POS) app for grocery shops: barcode sales, PPOB, refunds and exchanges, stock, reports, and thermal receipts over USB or Bluetooth."
   },
   "plugins": {
     "updater": {

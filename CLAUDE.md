@@ -28,11 +28,16 @@ Aplikasi Point of Sale (POS) desktop untuk toko sembako. Single-terminal, local-
 - **Installer builds** (`.github/workflows/build.yml`) run on the same triggers: Windows NSIS
   (native `windows-latest`) and Linux AppImage + deb + rpm (`ubuntu-22.04`), uploaded as run
   artifacts for 30 days. They skip the updater signature (the key is not on GitHub), so they
-  install by hand but are never offered by the in-app updater. Neither workflow publishes releases.
-- Releases are built **locally on the Ubuntu PC and published to GitHub Releases** (the
-  signing key stays off GitHub). Use the script:
+  install by hand but are never offered by the in-app updater.
+- **Releases** are published to GitHub Releases, either by CI or from the Ubuntu PC.
+  With `--ci` the script only bumps, commits, tags and pushes; the tag push starts
+  `.github/workflows/release.yml`, which builds Windows NSIS and Linux AppImage + deb + rpm,
+  signs them with the `TAURI_SIGNING_PRIVATE_KEY` repo secret, writes `latest.json`
+  (`scripts/updater-manifest.ts`) and publishes the release. Release notes are written in
+  English. Use the script:
 
   ```bash
+  bun scripts/release.ts X.Y.Z --ci          # bump, tag, push; GitHub builds and publishes
   bun scripts/release.ts X.Y.Z               # bump 3 version files, build, tag, push, gh release
   bun scripts/release.ts X.Y.Z --no-publish  # build only
   ```
