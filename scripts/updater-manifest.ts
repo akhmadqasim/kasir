@@ -5,7 +5,10 @@
  * their `.sig` files are downloaded into one flat directory. The platform keys
  * match `scripts/release.ts`, which writes the same manifest for local releases.
  *
- *   bun scripts/updater-manifest.ts <dir> <X.Y.Z> <owner/repo> [notes]
+ *   bun scripts/updater-manifest.ts <dir> <X.Y.Z> <owner/repo> [notes.md]
+ *
+ * `notes.md` is the release body release-please wrote. The app shows the notes as
+ * plain text, so headings, links and commit hashes are stripped.
  */
 import { readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -19,12 +22,31 @@ const PLATFORMS: [suffix: string, platforms: string[]][] = [
   [".rpm", ["linux-x86_64-rpm"]],
 ]
 
-const [dir, version, repo, notes = ""] = process.argv.slice(2)
+const [dir, version, repo, notesFile] = process.argv.slice(2)
 if (!dir || !/^\d+\.\d+\.\d+$/.test(version ?? "") || !/^[^/]+\/[^/]+$/.test(repo ?? "")) {
-  console.error("Usage: bun scripts/updater-manifest.ts <dir> <X.Y.Z> <owner/repo> [notes]")
+  console.error("Usage: bun scripts/updater-manifest.ts <dir> <X.Y.Z> <owner/repo> [notes.md]")
   process.exit(1)
 }
 
+/** release-please Markdown → the plain text the update card shows. */
+function plainNotes(markdown: string): string {
+  return markdown
+    .split("\n")
+    .filter((line) => !/^##?\s/.test(line)) // the "## [3.1.0](compare-url) (date)" title
+    .map((line) =>
+      line
+        .replace(/^###\s+(.*)$/, "$1:")
+        .replace(/^\*\s+/, "- ")
+        .replace(/\s*\(\[[0-9a-f]{7,}\]\([^)]*\)\)/g, "") // " ([abc1234](commit-url))"
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+        .replace(/\*\*([^*]+)\*\*/g, "$1"),
+    )
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+}
+
+const notes = notesFile ? plainNotes(readFileSync(notesFile, "utf8")) : ""
 const files = readdirSync(dir)
 const platforms: Record<string, { signature: string; url: string }> = {}
 for (const [suffix, keys] of PLATFORMS) {
@@ -42,7 +64,7 @@ for (const [suffix, keys] of PLATFORMS) {
 
 const manifest = {
   version,
-  ...(notes.trim() ? { notes: notes.trim() } : {}),
+  ...(notes ? { notes } : {}),
   pub_date: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
   platforms,
 }

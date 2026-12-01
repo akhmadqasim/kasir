@@ -1,17 +1,22 @@
 name: Release
 
-# Publishes a GitHub Release when a vX.Y.Z tag is pushed (`bun scripts/release.ts
-# X.Y.Z --ci` bumps, commits, tags and pushes). Builds the Windows NSIS installer
-# and the Linux AppImage, deb and rpm, signs them for the updater with the
-# TAURI_SIGNING_PRIVATE_KEY secret, and uploads them with `latest.json`, the
-# manifest every installed copy polls.
+# release-please keeps a "chore(master): release X.Y.Z" PR open that bumps the
+# version (package.json, tauri.conf.json, Cargo.toml, Cargo.lock) and CHANGELOG.md
+# from the conventional commits since the last release. Merging that PR creates
+# the tag and the GitHub Release; this workflow then builds the Windows NSIS and
+# Linux AppImage, deb and rpm bundles, signs them for the updater with the
+# TAURI_SIGNING_PRIVATE_KEY secret, and uploads them with `latest.json`.
+#
+# Everything runs in this one workflow because a tag or release created with
+# GITHUB_TOKEN does not start other workflows.
 
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    branches: [master]
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -20,8 +25,24 @@ env:
   BUN_VERSION: 1.4.4
 
 jobs:
+  release-please:
+    name: Release PR
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+
   bundle:
     name: ${{ matrix.name }}
+    needs: release-please
+    if: needs.release-please.outputs.created == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -45,11 +66,8 @@ jobs:
               src-tauri/target/release/bundle/rpm/*.rpm.sig
     steps:
       - uses: actions/checkout@v7
-      - name: Tag matches the app version
-        shell: bash
-        run: |
-          app="v$(jq -r .version src-tauri/tauri.conf.json)"
-          [ "$app" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME but tauri.conf.json says $app"; exit 1; }
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
       - name: Install Tauri system packages
         if: runner.os == 'Linux'
         run: |
@@ -85,14 +103,20 @@ jobs:
           retention-days: 7
 
   publish:
-    name: Publish release
-    needs: bundle
+    name: Upload to release
+    needs: [release-please, bundle]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.release-please.outputs.tag }}
+      VERSION: ${{ needs.release-please.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -101,21 +125,9 @@ jobs:
           pattern: bundles-*
           path: out
           merge-multiple: true
-      - name: Release notes from the tag
-        id: notes
-        run: |
-          # `release.ts --ci --notes "..."` puts the notes in the tag message.
-          notes="$(git for-each-ref "refs/tags/$GITHUB_REF_NAME" --format='%(contents)')"
-          [ "$notes" = "Release $GITHUB_REF_NAME" ] && notes=""
-          { echo "text<<EOF"; echo "$notes"; echo "EOF"; } >> "$GITHUB_OUTPUT"
       - name: Write latest.json
-        env:
-          NOTES: ${{ steps.notes.outputs.text }}
-        run: bun scripts/updater-manifest.ts out "${GITHUB_REF_NAME#v}" "$GITHUB_REPOSITORY" "$NOTES"
-      - name: Create GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NOTES: ${{ steps.notes.outputs.text }}
         run: |
-          if [ -n "$NOTES" ]; then set -- --notes "$NOTES"; else set -- --generate-notes; fi
-          gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --latest --verify-tag "$@"
+          gh release view "$TAG" --json body -q .body > notes.md
+          bun scripts/updater-manifest.ts out "$VERSION" "$GITHUB_REPOSITORY" notes.md
+      - name: Upload bundles
+        run: gh release upload "$TAG" out/* --clobber
