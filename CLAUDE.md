@@ -29,21 +29,25 @@ Aplikasi Point of Sale (POS) desktop untuk toko sembako. Single-terminal, local-
   (native `windows-latest`) and Linux AppImage + deb + rpm (`ubuntu-22.04`), uploaded as run
   artifacts for 30 days. They skip the updater signature (the key is not on GitHub), so they
   install by hand but are never offered by the in-app updater.
-- **Releases** are published to GitHub Releases, either by CI or from the Ubuntu PC.
-  With `--ci` the script only bumps, commits, tags and pushes; the tag push starts
-  `.github/workflows/release.yml`, which builds Windows NSIS and Linux AppImage + deb + rpm,
-  signs them with the `TAURI_SIGNING_PRIVATE_KEY` repo secret, writes `latest.json`
-  (`scripts/updater-manifest.ts`) and publishes the release. Release notes are written in
-  English. Use the script:
+- **Releases** come from **release-please** (`.github/workflows/release.yml`,
+  `release-please-config.json`, `.release-please-manifest.json`). On every push to `master`
+  it keeps a release PR open that bumps `package.json`, `tauri.conf.json`, `Cargo.toml`,
+  `Cargo.lock` and `CHANGELOG.md` from the conventional commits since the last release
+  (`feat` → minor, `fix` → patch; `chore`/`ci`/`test`/`docs` alone do not release).
+  **Merging that PR is the release**: the same workflow tags it, builds Windows NSIS and
+  Linux AppImage + deb + rpm, signs them with the `TAURI_SIGNING_PRIVATE_KEY` repo secret,
+  and uploads them with `latest.json` (`scripts/updater-manifest.ts`, notes taken from the
+  changelog as plain text). So commit subjects are the release notes: write them in English,
+  for the shop. CI does not run on the release PR itself (GITHUB_TOKEN PRs start no workflows).
+- The local script is the fallback when GitHub Actions is unavailable:
 
   ```bash
-  bun scripts/release.ts X.Y.Z --ci          # bump, tag, push; GitHub builds and publishes
-  bun scripts/release.ts X.Y.Z               # bump 3 version files, build, tag, push, gh release
+  bun scripts/release.ts X.Y.Z               # bump version files, build, tag, push, gh release
   bun scripts/release.ts X.Y.Z --no-publish  # build only
   ```
 
-  It keeps `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`
-  versions in sync and only commits/tags/publishes if every build succeeds. It builds
+  It keeps `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and
+  `.release-please-manifest.json` versions in sync and only commits/tags/publishes if every build succeeds. It builds
   the **Windows NSIS installer** (the store PC; cross-compiled with `cargo-xwin` into
   `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`; no MSI, WiX only runs
   on Windows) and the **Linux AppImage + deb + rpm** (`src-tauri/target/release/bundle/`). The deb and rpm

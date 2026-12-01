@@ -41,18 +41,21 @@ bun run tauri build
 
 ## Release
 
-Releases are published to GitHub Releases, built either by GitHub Actions or locally. GitHub Actions
-(`.github/workflows/ci.yml`) runs lint, build and tests, and `.github/workflows/build.yml` builds
-unsigned-for-updater Windows and Linux installers as run artifacts, on pushes and PRs. This
-additionally requires the [GitHub CLI](https://cli.github.com/) (`gh`) authenticated
-with `repo` scope.
+Releases are automated with [release-please](https://github.com/googleapis/release-please).
+Every push to `master` updates an open release PR that bumps the version and
+`CHANGELOG.md` from the [conventional commits](https://www.conventionalcommits.org/)
+since the last release. Merging that PR publishes the release: `.github/workflows/release.yml`
+builds the Windows NSIS installer and the Linux AppImage, deb and rpm, signs them for the
+in-app updater, and attaches them with `latest.json`.
+
+GitHub Actions also runs lint, build and tests (`.github/workflows/ci.yml`) and builds
+installers as run artifacts (`.github/workflows/build.yml`) on every push and PR.
+
+If GitHub Actions is unavailable, release from a Linux PC instead. This additionally
+requires the [GitHub CLI](https://cli.github.com/) (`gh`) authenticated with `repo` scope.
 
 ```bash
-# Bump version, commit, tag and push only. The tag starts the Release workflow,
-# which builds, signs (TAURI_SIGNING_PRIVATE_KEY secret) and publishes:
-bun scripts/release.ts 0.6.0 --ci --notes "What changed, in English"
-
-# Or locally: bump version (package.json + tauri.conf.json + Cargo.toml), build, tag, push,
+# Bump version (package.json + tauri.conf.json + Cargo.toml), build, tag, push,
 # and create a GitHub Release with the Windows NSIS installer and the Linux
 # AppImage, deb and rpm attached:
 bun scripts/release.ts 0.6.0
